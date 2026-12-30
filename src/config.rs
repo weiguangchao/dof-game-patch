@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const CONFIG_ENV_VAR: &str = "DOF_GAME_PATCH_CONFIG";
 pub(crate) const DISABLE_CH1_SYNC_ENV_VAR: &str = "DOF_DISABLE_CH1_SYNC";
+pub(crate) const TOD_ALLOW_REENTER_ENV_VAR: &str = "DOF_TOD_ALLOW_REENTER";
+pub(crate) const TOD_SKIP_USER_APC_ENV_VAR: &str = "DOF_TOD_SKIP_USER_APC";
+pub(crate) const TOD_FIX_GOLD_DEDUCT_ENV_VAR: &str = "DOF_TOD_FIX_GOLD_DEDUCT";
 pub(crate) const DEFAULT_CONFIG_FILE: &str = "dof-game-patch.json";
 pub(crate) const DEFAULT_LOG_FILE: &str = "dof_game_patch.log";
 
@@ -29,12 +32,25 @@ impl fmt::Display for ConfigSource {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct EnvOverrides<'a> {
+    pub(crate) config_path: Option<&'a Path>,
+    pub(crate) disable_channel1_sync: Option<&'a str>,
+    pub(crate) tod_allow_reenter: Option<&'a str>,
+    pub(crate) tod_skip_user_apc: Option<&'a str>,
+    pub(crate) tod_fix_gold_deduct: Option<&'a str>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Config {
     pub(crate) disable_channel1_sync: bool,
+    pub(crate) tod_allow_reenter: bool,
+    pub(crate) tod_skip_user_apc: bool,
+    pub(crate) tod_fix_gold_deduct: bool,
     pub(crate) log_path: PathBuf,
     pub(crate) source: ConfigSource,
-    pub(crate) env_override: Option<String>,
+    pub(crate) env_overrides: Vec<String>,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -44,22 +60,31 @@ impl Config {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
         let env_disable_sync = env::var(DISABLE_CH1_SYNC_ENV_VAR).ok();
+        let env_tod_reenter = env::var(TOD_ALLOW_REENTER_ENV_VAR).ok();
+        let env_tod_skip_apc = env::var(TOD_SKIP_USER_APC_ENV_VAR).ok();
+        let env_tod_gold = env::var(TOD_FIX_GOLD_DEDUCT_ENV_VAR).ok();
+
         Self::load_with_env(
             base_dir,
-            env_config_path.as_deref(),
-            env_disable_sync.as_deref(),
+            &EnvOverrides {
+                config_path: env_config_path.as_deref(),
+                disable_channel1_sync: env_disable_sync.as_deref(),
+                tod_allow_reenter: env_tod_reenter.as_deref(),
+                tod_skip_user_apc: env_tod_skip_apc.as_deref(),
+                tod_fix_gold_deduct: env_tod_gold.as_deref(),
+            },
         )
     }
 
-    pub(crate) fn load_with_env(
-        base_dir: &Path,
-        env_config_path: Option<&Path>,
-        env_disable_sync: Option<&str>,
-    ) -> Self {
-        let config_path =
-            env_config_path.map_or_else(|| base_dir.join(DEFAULT_CONFIG_FILE), Path::to_path_buf);
+    pub(crate) fn load_with_env(base_dir: &Path, env: &EnvOverrides<'_>) -> Self {
+        let config_path = env
+            .config_path
+            .map_or_else(|| base_dir.join(DEFAULT_CONFIG_FILE), Path::to_path_buf);
 
         let mut disable_channel1_sync = true;
+        let mut tod_allow_reenter = true;
+        let mut tod_skip_user_apc = true;
+        let mut tod_fix_gold_deduct = true;
         let mut log_path = base_dir.join(DEFAULT_LOG_FILE);
         let mut warnings = Vec::new();
 
@@ -67,6 +92,15 @@ impl Config {
             Ok(content) => {
                 if let Some(flag) = extract_json_bool_field(&content, "disable_channel1_sync") {
                     disable_channel1_sync = flag;
+                }
+                if let Some(flag) = extract_json_bool_field(&content, "tod_allow_reenter") {
+                    tod_allow_reenter = flag;
+                }
+                if let Some(flag) = extract_json_bool_field(&content, "tod_skip_user_apc") {
+                    tod_skip_user_apc = flag;
+                }
+                if let Some(flag) = extract_json_bool_field(&content, "tod_fix_gold_deduct") {
+                    tod_fix_gold_deduct = flag;
                 }
                 if let Some(raw_log) = extract_json_string_field(&content, "log_path") {
                     let trimmed = raw_log.trim();
@@ -90,29 +124,69 @@ impl Config {
             },
         };
 
-        let mut env_override = None;
-        if let Some(raw) = env_disable_sync
-            && !raw.trim().is_empty()
-        {
-            match parse_env_bool(raw) {
-                Some(val) => {
-                    disable_channel1_sync = val;
-                    env_override = Some(format!("{DISABLE_CH1_SYNC_ENV_VAR}={raw}"));
-                }
-                None => {
-                    warnings.push(format!(
-                        "ignoring invalid {DISABLE_CH1_SYNC_ENV_VAR}={raw:?} (expected 0|1)"
-                    ));
-                }
-            }
-        }
+        let mut env_overrides = Vec::new();
+        apply_bool_env_override(
+            DISABLE_CH1_SYNC_ENV_VAR,
+            env.disable_channel1_sync,
+            &mut disable_channel1_sync,
+            &mut env_overrides,
+            &mut warnings,
+        );
+        apply_bool_env_override(
+            TOD_ALLOW_REENTER_ENV_VAR,
+            env.tod_allow_reenter,
+            &mut tod_allow_reenter,
+            &mut env_overrides,
+            &mut warnings,
+        );
+        apply_bool_env_override(
+            TOD_SKIP_USER_APC_ENV_VAR,
+            env.tod_skip_user_apc,
+            &mut tod_skip_user_apc,
+            &mut env_overrides,
+            &mut warnings,
+        );
+        apply_bool_env_override(
+            TOD_FIX_GOLD_DEDUCT_ENV_VAR,
+            env.tod_fix_gold_deduct,
+            &mut tod_fix_gold_deduct,
+            &mut env_overrides,
+            &mut warnings,
+        );
 
         Self {
             disable_channel1_sync,
+            tod_allow_reenter,
+            tod_skip_user_apc,
+            tod_fix_gold_deduct,
             log_path,
             source,
-            env_override,
+            env_overrides,
             warnings,
+        }
+    }
+}
+
+fn apply_bool_env_override(
+    var_name: &str,
+    raw_value: Option<&str>,
+    target: &mut bool,
+    overrides: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
+    if let Some(raw) = raw_value
+        && !raw.trim().is_empty()
+    {
+        match parse_env_bool(raw) {
+            Some(val) => {
+                *target = val;
+                overrides.push(format!("{var_name}={raw}"));
+            }
+            None => {
+                warnings.push(format!(
+                    "ignoring invalid {var_name}={raw:?} (expected 0|1)"
+                ));
+            }
         }
     }
 }
@@ -264,10 +338,14 @@ mod tests {
     #[test]
     fn defaults_when_file_missing() {
         let dir = temp_dir("missing");
-        let cfg = Config::load_with_env(&dir, None, None);
+        let cfg = Config::load_with_env(&dir, &EnvOverrides::default());
         assert!(cfg.disable_channel1_sync);
+        assert!(cfg.tod_allow_reenter);
+        assert!(cfg.tod_skip_user_apc);
+        assert!(cfg.tod_fix_gold_deduct);
         assert_eq!(cfg.log_path, dir.join(DEFAULT_LOG_FILE));
         assert!(matches!(cfg.source, ConfigSource::DefaultMissing(_)));
+        assert_eq!(cfg.env_overrides, Vec::<String>::new());
         assert_eq!(cfg.warnings, Vec::<String>::new());
         let _ = fs::remove_dir_all(&dir);
     }
@@ -277,42 +355,79 @@ mod tests {
         let dir = temp_dir("json");
         let path = dir.join(DEFAULT_CONFIG_FILE);
         let json = r#"{
-            "nested": { "disable_channel1_sync": true },
+            "nested": { "disable_channel1_sync": true, "tod_allow_reenter": true },
             "disable_channel1_sync": false,
+            "tod_allow_reenter": false,
+            "tod_skip_user_apc": false,
+            "tod_fix_gold_deduct": false,
             "log_path": "logs/custom.log"
         }"#;
         fs::write(&path, json).expect("write test config");
 
-        let cfg = Config::load_with_env(&dir, None, None);
+        let cfg = Config::load_with_env(&dir, &EnvOverrides::default());
         assert!(!cfg.disable_channel1_sync);
+        assert!(!cfg.tod_allow_reenter);
+        assert!(!cfg.tod_skip_user_apc);
+        assert!(!cfg.tod_fix_gold_deduct);
         assert_eq!(cfg.log_path, dir.join("logs/custom.log"));
         assert_eq!(cfg.source, ConfigSource::Loaded(path));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn env_path_and_bool_override_take_precedence() {
+    fn env_path_and_bool_overrides_take_precedence() {
         let dir = temp_dir("override");
         let custom_cfg = dir.join("alt.json");
         fs::write(
             &custom_cfg,
-            r#"{"disable_channel1_sync": false, "log_path": "/tmp/dof_custom.log"}"#,
+            r#"{
+                "disable_channel1_sync": false,
+                "tod_allow_reenter": false,
+                "tod_skip_user_apc": true,
+                "tod_fix_gold_deduct": false,
+                "log_path": "/tmp/dof_custom.log"
+            }"#,
         )
         .expect("write alt config");
 
-        let cfg = Config::load_with_env(&dir, Some(&custom_cfg), Some("1"));
+        let cfg = Config::load_with_env(
+            &dir,
+            &EnvOverrides {
+                config_path: Some(&custom_cfg),
+                disable_channel1_sync: Some("1"),
+                tod_allow_reenter: Some("true"),
+                tod_skip_user_apc: Some("0"),
+                tod_fix_gold_deduct: Some("on"),
+            },
+        );
         assert!(cfg.disable_channel1_sync);
+        assert!(cfg.tod_allow_reenter);
+        assert!(!cfg.tod_skip_user_apc);
+        assert!(cfg.tod_fix_gold_deduct);
         assert_eq!(cfg.log_path, PathBuf::from("/tmp/dof_custom.log"));
         assert_eq!(cfg.source, ConfigSource::Loaded(custom_cfg));
-        assert_eq!(cfg.env_override.as_deref(), Some("DOF_DISABLE_CH1_SYNC=1"));
+        assert_eq!(
+            cfg.env_overrides,
+            vec![
+                "DOF_DISABLE_CH1_SYNC=1",
+                "DOF_TOD_ALLOW_REENTER=true",
+                "DOF_TOD_SKIP_USER_APC=0",
+                "DOF_TOD_FIX_GOLD_DEDUCT=on",
+            ]
+        );
         assert_eq!(cfg.warnings, Vec::<String>::new());
 
-        let cfg_off = Config::load_with_env(&dir, None, Some("0"));
-        assert!(!cfg_off.disable_channel1_sync);
-
-        let cfg_bad = Config::load_with_env(&dir, None, Some("maybe"));
+        let cfg_bad = Config::load_with_env(
+            &dir,
+            &EnvOverrides {
+                disable_channel1_sync: Some("maybe"),
+                tod_allow_reenter: Some("nope"),
+                ..EnvOverrides::default()
+            },
+        );
         assert!(cfg_bad.disable_channel1_sync);
-        assert_eq!(cfg_bad.warnings.len(), 1);
+        assert!(cfg_bad.tod_allow_reenter);
+        assert_eq!(cfg_bad.warnings.len(), 2);
         let _ = fs::remove_dir_all(&dir);
     }
 }
