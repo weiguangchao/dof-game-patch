@@ -132,6 +132,7 @@ pub(crate) fn diff_span(expected: &[u8], replacement: &[u8]) -> Option<(usize, u
 ///
 /// On 32-bit x86 (`i686`), `EIP + 5 + rel32 (mod 2^32)` reaches every address in the 4 GiB space,
 /// including shared libraries mapped above `0x8000_0000` called from non-PIE `0x08xx_xxxx` text.
+#[cfg(any(target_pointer_width = "32", test))]
 pub(crate) fn encode_rel32_x86(call_addr: u32, target_addr: u32) -> [u8; 4] {
     let next_ip = call_addr.wrapping_add(5);
     target_addr.wrapping_sub(next_ip).to_le_bytes()
