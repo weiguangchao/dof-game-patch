@@ -31,7 +31,17 @@ cargo zigbuild --release --target i686-unknown-linux-gnu.2.17
 - 仅在 `/proc/self/exe` 为 `df_game_r` 时生效，并在初始化时移除环境变量 `LD_PRELOAD` 中自身条目，防止污染子进程。
 - 所有 `unsafe` 块必须附带 `// SAFETY:` 注释。
 
-## Pull requests
+## 发版流程
 
-- 未经开发者明确要求，不得主动创建 PR 或推送远端。
-- Conventional commit 标题，清晰说明问题、修复方式与验证结果。
+1. 在基于 `main` 的分支更新 `Cargo.toml`（及 `Cargo.lock`）版本号为 `X.Y.Z`，确认以下检查全部通过并合并 PR 到 `main`：
+   ```bash
+   cargo fmt --check
+   cargo clippy --all-targets -- -D warnings
+   cargo clippy --all-targets --target i686-unknown-linux-gnu -- -D warnings
+   cargo test
+   node --test tests/release-notes.test.mjs
+   cargo zigbuild --release --target i686-unknown-linux-gnu.2.17
+   bash scripts/verify-so.sh target/i686-unknown-linux-gnu/release/libdof_game_patch.so
+   ```
+2. 在 `main` 目标提交上推送 `vX.Y.Z` tag。`Release` 工作流会校验 tag 位于 `origin/main` 且与 `Cargo.toml` 版本一致、运行全部检查与 `verify-so.sh`、生成发布说明并发布 `libdof_game_patch.so` 与 `SHA256SUMS` 到 GitHub Releases（若仓库配置了 `OPENAI_BASE_URL` / `OPENAI_API_KEY` / `OPENAI_MODEL` Secrets 则自动生成亮点摘要，否则自动回退为 GitHub 生成的 changelog）。
+3. 若需要同步更新服务端安装包，将发布好的 `libdof_game_patch.so` 放入 `dof-install/Game/home/neople/game/libdof_game_patch.so`（核对 `SHA256SUMS`）后再执行 `dof-install` 发版。
