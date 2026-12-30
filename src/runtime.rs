@@ -35,11 +35,19 @@ pub(crate) fn init_process() {
         channel,
         format_cmdline(&cmdline)
     ));
+    let env_overrides = if cfg.env_overrides.is_empty() {
+        "none".to_owned()
+    } else {
+        cfg.env_overrides.join(",")
+    };
     log::info(&format!(
-        "config: disable_channel1_sync={}, source={}, env_override={}",
+        "config: disable_channel1_sync={}, tod_allow_reenter={}, tod_skip_user_apc={}, tod_fix_gold_deduct={}, source={}, env_overrides={}",
         cfg.disable_channel1_sync,
+        cfg.tod_allow_reenter,
+        cfg.tod_skip_user_apc,
+        cfg.tod_fix_gold_deduct,
         cfg.source,
-        cfg.env_override.as_deref().unwrap_or("none")
+        env_overrides
     ));
     for warning in &cfg.warnings {
         log::info(&format!("config warning: {warning}"));
