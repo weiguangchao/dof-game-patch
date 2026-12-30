@@ -268,7 +268,7 @@ mod tests {
         assert!(cfg.disable_channel1_sync);
         assert_eq!(cfg.log_path, dir.join(DEFAULT_LOG_FILE));
         assert!(matches!(cfg.source, ConfigSource::DefaultMissing(_)));
-        assert!(cfg.warnings.is_empty());
+        assert_eq!(cfg.warnings, Vec::<String>::new());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -305,7 +305,7 @@ mod tests {
         assert_eq!(cfg.log_path, PathBuf::from("/tmp/dof_custom.log"));
         assert_eq!(cfg.source, ConfigSource::Loaded(custom_cfg));
         assert_eq!(cfg.env_override.as_deref(), Some("DOF_DISABLE_CH1_SYNC=1"));
-        assert!(cfg.warnings.is_empty());
+        assert_eq!(cfg.warnings, Vec::<String>::new());
 
         let cfg_off = Config::load_with_env(&dir, None, Some("0"));
         assert!(!cfg_off.disable_channel1_sync);
