@@ -1,0 +1,56 @@
+[package]
+name = "dof-game-patch"
+version = "0.1.0"
+edition = "2024"
+description = "Linux 32-bit LD_PRELOAD memory patch library for DOF df_game_r"
+
+[lib]
+name = "dof_game_patch"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+# Retain DWARF debug symbols for crash diagnostics
+debug = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+# 平衡工程派（Astral uv/ruff + Embark/Bevy 精选，与 dof-0627_ijl15 保持一致）
+all = { level = "warn", priority = -2 }
+pedantic = { level = "warn", priority = -1 }
+
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+empty_drop = "warn"
+redundant_clone = "warn"
+clone_on_ref_ptr = "warn"
+get_unwrap = "warn"
+undocumented_unsafe_blocks = "warn"
+mutex_integer = "warn"
+rc_buffer = "warn"
+rc_mutex = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+exit = "warn"
+
+# 放行 pedantic 中高噪音规则及底层 FFI 数值转换规则
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+doc_markdown = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
